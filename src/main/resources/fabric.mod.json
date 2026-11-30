@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "smartpearl",
+  "version": "1.0.0",
+  "name": "Smart Pearl",
+  "environment": "client",
+  "entrypoints": {
+    "client": ["ru.smartpearl.SmartPearlMod"]
+  },
+  "depends": {
+    "fabricloader": ">=0.18.6",
+    "minecraft": "1.21.11",
+    "java": ">=21",
+    "fabric-api": "*"
+  }
+}
