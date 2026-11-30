@@ -49,7 +49,7 @@ public class PearlTracker {
             }
         }
         
-        // Чистим память от старых перлов, чтобы не забивалась
+        // Чистим память от старых перлов
         if (seenPearls.size() > 100) seenPearls.clear();
     }
 
@@ -58,12 +58,15 @@ public class PearlTracker {
     }
 
     private static Vec3d predictPearlLanding(MinecraftClient mc, EnderPearlEntity pearl) {
-        Vec3d pos = pearl.getPos();
+        // ИСПРАВЛЕНИЕ: В 1.21.11 метод называется getEntityPos()
+        Vec3d pos = pearl.getEntityPos(); 
         Vec3d vel = pearl.getVelocity();
         
         // Симуляция полета перла
         for (int i = 0; i < 200; i++) {
             Vec3d nextPos = pos.add(vel);
+            
+            // Обновленный конструктор рейкаста для 1.21.11
             HitResult hit = mc.world.raycast(new RaycastContext(
                     pos, nextPos,
                     RaycastContext.ShapeType.COLLIDER,
