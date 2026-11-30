@@ -3,22 +3,22 @@ package ru.smartpearl;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
-import net.minecraft.client.option.KeyBinding;
+import net.minecraft.client.option.KeyMapping; // Изменено с KeyBinding
 import net.minecraft.client.util.InputUtil;
 import net.minecraft.util.Identifier;
 import org.lwjgl.glfw.GLFW;
 
 public class SmartPearlMod implements ClientModInitializer {
-    public static KeyBinding smartPearlKey;
+    public static KeyMapping smartPearlKey; // Изменено с KeyBinding
 
     @Override
     public void onInitializeClient() {
-        // Создаем и РЕГИСТРИРУЕМ категорию (как требует API 1.21.11)
-        KeyBinding.Category category = KeyBinding.Category.register(
+        // Регистрируем категорию через KeyMapping.Category.register
+        KeyMapping.Category category = KeyMapping.Category.register(
                 Identifier.of("smartpearl", "main")
         );
 
-        smartPearlKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
+        smartPearlKey = KeyBindingHelper.registerKeyBinding(new KeyMapping( // Изменено с KeyBinding
                 "key.smartpearl.smartpearl",
                 InputUtil.Type.MOUSE,
                 GLFW.GLFW_MOUSE_BUTTON_4,
