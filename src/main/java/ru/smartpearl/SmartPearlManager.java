@@ -1,4 +1,4 @@
-package ru.smartpearl;
+package ru.smartpearl; // ПРАВИЛЬНЫЙ ПАКЕТ
 
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.item.EnderPearlItem;
@@ -16,16 +16,14 @@ public class SmartPearlManager {
     private static float targetPitch = 0f;
 
     public static void triggerThrow() {
-        if (throwStage > 0) return; // Уже кидаем
-        if (!PearlTracker.hasValidTarget()) return; // Нет запомненной точки
+        if (throwStage > 0 || !PearlTracker.hasValidTarget()) return;
 
         MinecraftClient mc = MinecraftClient.getInstance();
         if (mc.player == null || mc.currentScreen != null) return;
 
         int slot = findPearlSlot(mc);
-        if (slot == -1) return; // Нет перлов
+        if (slot == -1) return;
 
-        // Считаем углы до запомненной точки
         float[] angles = calculateThrowAngles(mc, PearlTracker.rememberedLandingSpot);
         
         pearlSlot = slot;
@@ -33,44 +31,38 @@ public class SmartPearlManager {
         targetYaw = angles[0];
         targetPitch = angles[1];
         
-        throwStage = 1; // Начинаем безопасный бросок
+        throwStage = 1;
     }
 
     public static void onTick() {
         MinecraftClient mc = MinecraftClient.getInstance();
         if (mc.player == null || throwStage == 0) return;
 
-        // Последовательность обхода Grim (разбиваем на тики)
         switch (throwStage) {
             case 1:
-                // Тик 1: Меняем слот и плавно поворачиваемся
                 mc.player.getInventory().setSelectedSlot(pearlSlot);
                 mc.player.setYaw(targetYaw);
                 mc.player.setPitch(targetPitch);
                 throwStage = 2;
                 break;
             case 2:
-                // Тик 2: Кидаем перл
                 ItemStack stack = mc.player.getMainHandStack();
-                if (stack.getItem() instanceof EnderPearlItem) {
+                if (stack.getItem() instanceof EnderPearlItem && mc.interactionManager != null) {
                     mc.interactionManager.interactItem(mc.player, Hand.MAIN_HAND);
                     mc.player.swingHand(Hand.MAIN_HAND);
                 }
                 throwStage = 3;
                 break;
             case 3:
-                // Тик 3: Возвращаем слот
                 mc.player.getInventory().setSelectedSlot(oldSlot);
-                throwStage = 0; // Сброс
+                throwStage = 0;
                 break;
         }
     }
 
     private static int findPearlSlot(MinecraftClient mc) {
         for (int i = 0; i < 9; i++) {
-            if (mc.player.getInventory().getStack(i).getItem() instanceof EnderPearlItem) {
-                return i;
-            }
+            if (mc.player.getInventory().getStack(i).getItem() instanceof EnderPearlItem) return i;
         }
         return -1;
     }
@@ -87,7 +79,6 @@ public class SmartPearlManager {
         float bestPitch = directPitch;
         double minDiff = Double.MAX_VALUE;
 
-        // Подбор идеального угла
         for (float pitch = directPitch; pitch >= -85.0f && pitch >= directPitch - 50.0f; pitch -= 0.5f) {
             Vec3d land = simulatePlayerThrow(mc, eyePos, yaw, pitch);
             double dist = land.distanceTo(targetPos);
