@@ -8,7 +8,7 @@ import net.minecraft.client.util.InputUtil;
 import net.minecraft.util.Identifier;
 import org.lwjgl.glfw.GLFW;
 
-public class MiddleClickMod implements ClientModInitializer {
+public class SmartPearlMod implements ClientModInitializer {
     public static KeyBinding smartPearlKey;
 
     @Override
