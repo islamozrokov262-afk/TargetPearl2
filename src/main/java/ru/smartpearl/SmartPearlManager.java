@@ -1,8 +1,11 @@
-package ru.smartpearl; // ПРАВИЛЬНЫЙ ПАКЕТ
+package ru.smartpearl;
 
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.item.EnderPearlItem;
 import net.minecraft.item.ItemStack;
+import net.minecraft.network.packet.c2s.play.PlayerMoveC2SPacket;
+import net.minecraft.network.packet.c2s.play.UpdateSelectedSlotC2SPacket;
+import net.minecraft.text.Text;
 import net.minecraft.util.Hand;
 import net.minecraft.util.hit.HitResult;
 import net.minecraft.util.math.Vec3d;
@@ -16,22 +19,31 @@ public class SmartPearlManager {
     private static float targetPitch = 0f;
 
     public static void triggerThrow() {
-        if (throwStage > 0 || !PearlTracker.hasValidTarget()) return;
-
         MinecraftClient mc = MinecraftClient.getInstance();
         if (mc.player == null || mc.currentScreen != null) return;
 
+        if (throwStage > 0) return;
+
+        if (!PearlTracker.hasValidTarget()) {
+            mc.player.sendMessage(Text.literal("§c[SmartPearl] Нет активного вражеского перла!"), true);
+            return;
+        }
+
         int slot = findPearlSlot(mc);
-        if (slot == -1) return;
+        if (slot == -1) {
+            mc.player.sendMessage(Text.literal("§c[SmartPearl] В хотбаре нет эндер-перлов!"), true);
+            return;
+        }
 
         float[] angles = calculateThrowAngles(mc, PearlTracker.rememberedLandingSpot);
-        
+
         pearlSlot = slot;
         oldSlot = mc.player.getInventory().getSelectedSlot();
         targetYaw = angles[0];
         targetPitch = angles[1];
-        
+
         throwStage = 1;
+        mc.player.sendMessage(Text.literal("§a[SmartPearl] Кидаю перл в цель!"), true);
     }
 
     public static void onTick() {
@@ -41,6 +53,12 @@ public class SmartPearlManager {
         switch (throwStage) {
             case 1:
                 mc.player.getInventory().setSelectedSlot(pearlSlot);
+                if (mc.getNetworkHandler() != null) {
+                    mc.getNetworkHandler().sendPacket(new UpdateSelectedSlotC2SPacket(pearlSlot));
+                    mc.getNetworkHandler().sendPacket(new PlayerMoveC2SPacket.LookAndOnGround(
+                            targetYaw, targetPitch, mc.player.isOnGround(), mc.player.horizontalCollision
+                    ));
+                }
                 mc.player.setYaw(targetYaw);
                 mc.player.setPitch(targetPitch);
                 throwStage = 2;
@@ -55,6 +73,9 @@ public class SmartPearlManager {
                 break;
             case 3:
                 mc.player.getInventory().setSelectedSlot(oldSlot);
+                if (mc.getNetworkHandler() != null) {
+                    mc.getNetworkHandler().sendPacket(new UpdateSelectedSlotC2SPacket(oldSlot));
+                }
                 throwStage = 0;
                 break;
         }
@@ -74,12 +95,12 @@ public class SmartPearlManager {
         double dy = targetPos.y - eyePos.y;
         double distXZ = Math.sqrt(dx * dx + dz * dz);
 
-        float yaw = (float) (Math.toDegrees(Math.atan2(dz, dx)) - 90.0F);
+        float yaw = (float) (Math.toDegrees(Math.atan2(dz, dx)) - 90.0f);
         float directPitch = (float) -Math.toDegrees(Math.atan2(dy, distXZ));
         float bestPitch = directPitch;
         double minDiff = Double.MAX_VALUE;
 
-        for (float pitch = directPitch; pitch >= -85.0f && pitch >= directPitch - 50.0f; pitch -= 0.5f) {
+        for (float pitch = Math.min(85.0f, directPitch + 10.0f); pitch >= -85.0f && pitch >= directPitch - 60.0f; pitch -= 0.5f) {
             Vec3d land = simulatePlayerThrow(mc, eyePos, yaw, pitch);
             double dist = land.distanceTo(targetPos);
             if (dist < minDiff) {
@@ -87,6 +108,7 @@ public class SmartPearlManager {
                 bestPitch = pitch;
             }
         }
+
         return new float[]{yaw, bestPitch};
     }
 
@@ -95,7 +117,7 @@ public class SmartPearlManager {
         double vx = -Math.sin(Math.toRadians(yaw)) * Math.cos(Math.toRadians(pitch)) * f;
         double vy = -Math.sin(Math.toRadians(pitch)) * f;
         double vz = Math.cos(Math.toRadians(yaw)) * Math.cos(Math.toRadians(pitch)) * f;
-        
+
         Vec3d vel = new Vec3d(vx, vy, vz);
         Vec3d pos = eyePos;
 
