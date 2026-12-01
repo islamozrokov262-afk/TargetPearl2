@@ -16,11 +16,18 @@ public class SmartPearlManager {
     private static int oldSlot = -1;
     private static float targetYaw = 0f;
     private static float targetPitch = 0f;
+    
+    // Для защиты от GrimAC
+    private static long lastActionTime = 0;
+    private static final int ACTION_COOLDOWN = 100; // 100мс между действиями
 
     public static void triggerThrow() {
         MinecraftClient mc = MinecraftClient.getInstance();
         if (mc.player == null || mc.currentScreen != null) return;
 
+        // Проверка кулдауна для GrimAC
+        if (System.currentTimeMillis() - lastActionTime < ACTION_COOLDOWN) return;
+        
         if (throwStage > 0) return;
 
         if (!PearlTracker.hasValidTarget()) {
@@ -42,6 +49,7 @@ public class SmartPearlManager {
         targetPitch = angles[1];
 
         throwStage = 1;
+        lastActionTime = System.currentTimeMillis(); // Обновляем время последнего действия
         mc.player.sendMessage(Text.literal("§a[SmartPearl] Кидаю перл в цель!"), true);
     }
 
@@ -51,15 +59,25 @@ public class SmartPearlManager {
 
         switch (throwStage) {
             case 1:
+                // Плавная смена слота
                 mc.player.getInventory().setSelectedSlot(pearlSlot);
                 if (mc.getNetworkHandler() != null) {
                     mc.getNetworkHandler().sendPacket(new UpdateSelectedSlotC2SPacket(pearlSlot));
-                    // УБРАЛ problematic пакет движения - он вызывал кик
-                    // mc.getNetworkHandler().sendPacket(new PlayerMoveC2SPacket.LookAndOnGround(...));
                 }
-                mc.player.setYaw(targetYaw);
-                mc.player.setPitch(targetPitch);
-                throwStage = 2;
+                
+                // ПЛАВНОЕ изменение углов вместо мгновенного (для GrimAC)
+                float currentYaw = mc.player.getYaw();
+                float currentPitch = mc.player.getPitch();
+                
+                // Интерполяция для плавности
+                mc.player.setYaw(currentYaw + (targetYaw - currentYaw) * 0.5f);
+                mc.player.setPitch(currentPitch + (targetPitch - currentPitch) * 0.5f);
+                
+                // Проверяем, достигли ли целевых углов (допуск 1 градус)
+                if (Math.abs(mc.player.getYaw() - targetYaw) < 1.0f && 
+                    Math.abs(mc.player.getPitch() - targetPitch) < 1.0f) {
+                    throwStage = 2;
+                }
                 break;
                 
             case 2:
@@ -72,6 +90,7 @@ public class SmartPearlManager {
                 break;
                 
             case 3:
+                // Возврат старого слота
                 mc.player.getInventory().setSelectedSlot(oldSlot);
                 if (mc.getNetworkHandler() != null) {
                     mc.getNetworkHandler().sendPacket(new UpdateSelectedSlotC2SPacket(oldSlot));
