@@ -3,6 +3,7 @@ package ru.smartpearl;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.item.EnderPearlItem;
 import net.minecraft.item.ItemStack;
+import net.minecraft.network.packet.c2s.play.PlayerMoveC2SPacket;
 import net.minecraft.network.packet.c2s.play.UpdateSelectedSlotC2SPacket;
 import net.minecraft.text.Text;
 import net.minecraft.util.Hand;
@@ -11,24 +12,23 @@ import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.RaycastContext;
 
 public class SmartPearlManager {
+    // Этапы: 0 - idle, 1 - готовимся (ждем тик), 2 - меняем слот, 3 - крутимся, 4 - бросаем, 5 - возвращаем слот
     private static int throwStage = 0;
+    
     private static int pearlSlot = -1;
     private static int oldSlot = -1;
     private static float targetYaw = 0f;
     private static float targetPitch = 0f;
     
-    // Для защиты от GrimAC
-    private static long lastActionTime = 0;
-    private static final int ACTION_COOLDOWN = 100; // 100мс между действиями
+    // Таймер для плавности (чтобы не делать всё за 1 тик)
+    private static int stageTimer = 0;
+    private static final int STAGE_DELAY = 2; // Задержка в тиках между этапами (2 тика = 100мс)
 
     public static void triggerThrow() {
         MinecraftClient mc = MinecraftClient.getInstance();
         if (mc.player == null || mc.currentScreen != null) return;
 
-        // Проверка кулдауна для GrimAC
-        if (System.currentTimeMillis() - lastActionTime < ACTION_COOLDOWN) return;
-        
-        if (throwStage > 0) return;
+        if (throwStage != 0) return; // Уже в процессе
 
         if (!PearlTracker.hasValidTarget()) {
             mc.player.sendMessage(Text.literal("§c[SmartPearl] Нет активного вражеского перла!"), true);
@@ -48,54 +48,73 @@ public class SmartPearlManager {
         targetYaw = angles[0];
         targetPitch = angles[1];
 
-        throwStage = 1;
-        lastActionTime = System.currentTimeMillis(); // Обновляем время последнего действия
-        mc.player.sendMessage(Text.literal("§a[SmartPearl] Кидаю перл в цель!"), true);
+        throwStage = 1; // Начинаем процесс
+        stageTimer = 0;
+        mc.player.sendMessage(Text.literal("§a[SmartPearl] Готовлю бросок..."), true);
     }
 
     public static void onTick() {
         MinecraftClient mc = MinecraftClient.getInstance();
-        if (mc.player == null || throwStage == 0) return;
+        if (mc.player == null || throwStage == 0) {
+            stageTimer = 0;
+            return;
+        }
+
+        stageTimer++;
+        
+        // Ждем нужное количество тиков перед переходом к следующему этапу
+        if (stageTimer < STAGE_DELAY) return;
+        stageTimer = 0; // Сброс таймера
 
         switch (throwStage) {
             case 1:
-                // Плавная смена слота
+                // Этап 1: Выбираем слот с перлом
                 mc.player.getInventory().setSelectedSlot(pearlSlot);
                 if (mc.getNetworkHandler() != null) {
                     mc.getNetworkHandler().sendPacket(new UpdateSelectedSlotC2SPacket(pearlSlot));
                 }
-                
-                // ПЛАВНОЕ изменение углов вместо мгновенного (для GrimAC)
-                float currentYaw = mc.player.getYaw();
-                float currentPitch = mc.player.getPitch();
-                
-                // Интерполяция для плавности
-                mc.player.setYaw(currentYaw + (targetYaw - currentYaw) * 0.5f);
-                mc.player.setPitch(currentPitch + (targetPitch - currentPitch) * 0.5f);
-                
-                // Проверяем, достигли ли целевых углов (допуск 1 градус)
-                if (Math.abs(mc.player.getYaw() - targetYaw) < 1.0f && 
-                    Math.abs(mc.player.getPitch() - targetPitch) < 1.0f) {
-                    throwStage = 2;
-                }
+                throwStage = 2;
                 break;
-                
+
             case 2:
+                // Этап 2: Плавно поворачиваемся и отправляем пакет движения
+                // ВАЖНО: Не используем setYaw напрямую без пакета, иначе рассинхрон!
+                if (mc.getNetworkHandler() != null) {
+                    // Отправляем полный пакет движения с новыми углами
+                    // Это говорит серверу: "Я теперь смотрю сюда"
+                    mc.getNetworkHandler().sendPacket(new PlayerMoveC2SPacket.Full(
+                        mc.player.getX(),
+                        mc.player.getY(),
+                        mc.player.getZ(),
+                        targetYaw,
+                        targetPitch,
+                        mc.player.isOnGround()
+                    ));
+                }
+                // Локально тоже обновляем, чтобы визуально не дергалось
+                mc.player.setYaw(targetYaw);
+                mc.player.setPitch(targetPitch);
+                
+                throwStage = 3;
+                break;
+
+            case 3:
+                // Этап 3: Бросаем перл
                 ItemStack stack = mc.player.getMainHandStack();
                 if (stack.getItem() instanceof EnderPearlItem && mc.interactionManager != null) {
                     mc.interactionManager.interactItem(mc.player, Hand.MAIN_HAND);
                     mc.player.swingHand(Hand.MAIN_HAND);
                 }
-                throwStage = 3;
+                throwStage = 4;
                 break;
-                
-            case 3:
-                // Возврат старого слота
+
+            case 4:
+                // Этап 4: Возвращаем старый слот
                 mc.player.getInventory().setSelectedSlot(oldSlot);
                 if (mc.getNetworkHandler() != null) {
                     mc.getNetworkHandler().sendPacket(new UpdateSelectedSlotC2SPacket(oldSlot));
                 }
-                throwStage = 0;
+                throwStage = 0; // Завершено
                 break;
         }
     }
@@ -119,6 +138,7 @@ public class SmartPearlManager {
         float bestPitch = directPitch;
         double minDiff = Double.MAX_VALUE;
 
+        // Оптимизированный цикл подбора угла
         for (float pitch = Math.min(85.0f, directPitch + 10.0f); pitch >= -85.0f && pitch >= directPitch - 60.0f; pitch -= 1.0f) {
             Vec3d land = simulatePlayerThrow(mc, eyePos, yaw, pitch);
             double dist = land.distanceTo(targetPos);
