@@ -3,7 +3,6 @@ package ru.smartpearl;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.item.EnderPearlItem;
 import net.minecraft.item.ItemStack;
-import net.minecraft.network.packet.c2s.play.PlayerMoveC2SPacket;
 import net.minecraft.network.packet.c2s.play.UpdateSelectedSlotC2SPacket;
 import net.minecraft.text.Text;
 import net.minecraft.util.Hand;
@@ -12,30 +11,17 @@ import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.RaycastContext;
 
 public class SmartPearlManager {
-    // Этапы: 0 - idle, 1 - выбираем слот, 2 - поворачиваемся, 3 - ждем перед броском, 4 - бросаем, 5 - возвращаем слот
-    private static int throwStage = 0;
-    
+    private static int delayTicks = 0;
     private static int pearlSlot = -1;
     private static int oldSlot = -1;
     private static float targetYaw = 0f;
     private static float targetPitch = 0f;
-    
-    // Таймер для плавности
-    private static int stageTimer = 0;
-    private static final int STAGE_DELAY = 3; // Увеличил задержку до 3 тиков (150мс)
-    
-    // Для имитации человеческой реакции
-    private static long lastActionTime = 0;
-    private static final int ACTION_COOLDOWN = 200; // 200мс между важными действиями
 
     public static void triggerThrow() {
         MinecraftClient mc = MinecraftClient.getInstance();
         if (mc.player == null || mc.currentScreen != null) return;
 
-        if (throwStage != 0) return;
-
-        // Проверка кулдауна для GrimAC
-        if (System.currentTimeMillis() - lastActionTime < ACTION_COOLDOWN) return;
+        if (delayTicks > 0) return; // Уже в процессе
 
         if (!PearlTracker.hasValidTarget()) {
             mc.player.sendMessage(Text.literal("§c[SmartPearl] Нет активного вражеского перла!"), true);
@@ -55,77 +41,43 @@ public class SmartPearlManager {
         targetYaw = angles[0];
         targetPitch = angles[1];
 
-        throwStage = 1;
-        stageTimer = 0;
-        lastActionTime = System.currentTimeMillis();
-        mc.player.sendMessage(Text.literal("§a[SmartPearl] Готовлю бросок..."), true);
+        // Поворачиваемся сразу (как в клик-перле)
+        mc.player.setYaw(targetYaw);
+        mc.player.setPitch(targetPitch);
+
+        // Выбираем слот и ставим минимальную задержку
+        mc.player.getInventory().setSelectedSlot(pearlSlot);
+        if (mc.getNetworkHandler() != null) {
+            mc.getNetworkHandler().sendPacket(new UpdateSelectedSlotC2SPacket(pearlSlot));
+        }
+        
+        delayTicks = 2; // Минимальная задержка как в клик-перле
+        mc.player.sendMessage(Text.literal("§a[SmartPearl] Кидаю перл!"), true);
     }
 
     public static void onTick() {
         MinecraftClient mc = MinecraftClient.getInstance();
-        if (mc.player == null || throwStage == 0) {
-            stageTimer = 0;
-            return;
-        }
+        if (mc.player == null || delayTicks <= 0) return;
 
-        stageTimer++;
-        
-        if (stageTimer < STAGE_DELAY) return;
-        stageTimer = 0;
+        delayTicks--;
 
-        switch (throwStage) {
-            case 1:
-                // Этап 1: Выбираем слот с перлом
-                mc.player.getInventory().setSelectedSlot(pearlSlot);
-                if (mc.getNetworkHandler() != null) {
-                    mc.getNetworkHandler().sendPacket(new UpdateSelectedSlotC2SPacket(pearlSlot));
-                }
-                throwStage = 2;
-                break;
-
-            case 2:
-                // Этап 2: Поворачиваемся
-                if (mc.getNetworkHandler() != null) {
-                    mc.getNetworkHandler().sendPacket(new PlayerMoveC2SPacket.Full(
-                        mc.player.getX(),
-                        mc.player.getY(),
-                        mc.player.getZ(),
-                        targetYaw,
-                        targetPitch,
-                        mc.player.isOnGround(),
-                        true
-                    ));
-                }
-                mc.player.setYaw(targetYaw);
-                mc.player.setPitch(targetPitch);
-                
-                throwStage = 3;
-                break;
-
-            case 3:
-                // Этап 3: НЕБОЛЬШАЯ ЗАДЕРЖКА ПЕРЕД БРОСКОМ (имитация человеческой реакции)
-                // Просто ждем один тик, ничего не делаем
-                throwStage = 4;
-                break;
-
-            case 4:
-                // Этап 4: Бросаем перл
-                ItemStack stack = mc.player.getMainHandStack();
-                if (stack.getItem() instanceof EnderPearlItem && mc.interactionManager != null) {
-                    mc.interactionManager.interactItem(mc.player, Hand.MAIN_HAND);
-                    mc.player.swingHand(Hand.MAIN_HAND);
-                }
-                throwStage = 5;
-                break;
-
-            case 5:
-                // Этап 5: Возвращаем старый слот
-                mc.player.getInventory().setSelectedSlot(oldSlot);
-                if (mc.getNetworkHandler() != null) {
-                    mc.getNetworkHandler().sendPacket(new UpdateSelectedSlotC2SPacket(oldSlot));
-                }
-                throwStage = 0;
-                break;
+        if (delayTicks == 0) {
+            // Бросаем перл (точно как в клик-перле)
+            ItemStack stack = mc.player.getMainHandStack();
+            if (stack.getItem() instanceof EnderPearlItem && mc.interactionManager != null) {
+                mc.interactionManager.interactItem(mc.player, Hand.MAIN_HAND);
+                mc.player.swingHand(Hand.MAIN_HAND);
+            }
+            
+            // Возвращаем старый слот с небольшой задержкой
+            delayTicks = 2;
+        } else if (delayTicks < 0) {
+            // Возврат старого слота
+            mc.player.getInventory().setSelectedSlot(oldSlot);
+            if (mc.getNetworkHandler() != null) {
+                mc.getNetworkHandler().sendPacket(new UpdateSelectedSlotC2SPacket(oldSlot));
+            }
+            delayTicks = 0;
         }
     }
 
