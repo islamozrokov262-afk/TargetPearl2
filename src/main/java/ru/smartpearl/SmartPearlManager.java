@@ -78,10 +78,12 @@ public class SmartPearlManager {
 
             case 2:
                 // Этап 2: Плавно поворачиваемся и отправляем пакет движения
-                // ИСПРАВЛЕНО: правильный конструктор для Minecraft 1.21+
+                // ИСПРАВЛЕНО для Minecraft 1.21.11: используем отдельные координаты
                 if (mc.getNetworkHandler() != null) {
                     mc.getNetworkHandler().sendPacket(new PlayerMoveC2SPacket.Full(
-                        mc.player.getPos(), // Позиция как Vec3d
+                        mc.player.getX(),
+                        mc.player.getY(),
+                        mc.player.getZ(),
                         targetYaw,
                         targetPitch,
                         mc.player.isOnGround()
