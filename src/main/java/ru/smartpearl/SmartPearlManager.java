@@ -17,17 +17,18 @@ public class SmartPearlManager {
     private static float targetYaw = 0f;
     private static float targetPitch = 0f;
     
-    // Защита от спама и конфликтов
+    // Защита от спама
     private static boolean isProcessing = false;
+    private static boolean canTrigger = true; // Разрешение на новый запуск
     private static long lastThrowTime = 0;
-    private static final int THROW_COOLDOWN = 500; // 500мс между бросками
+    private static final int THROW_COOLDOWN = 800; // 800мс между бросками
 
     public static void triggerThrow() {
         MinecraftClient mc = MinecraftClient.getInstance();
         if (mc.player == null || mc.currentScreen != null) return;
 
-        // Проверка кулдауна и состояния
-        if (isProcessing || System.currentTimeMillis() - lastThrowTime < THROW_COOLDOWN) {
+        // Проверка: можно ли запускать новый бросок
+        if (!canTrigger || isProcessing || System.currentTimeMillis() - lastThrowTime < THROW_COOLDOWN) {
             return;
         }
 
@@ -46,35 +47,26 @@ public class SmartPearlManager {
 
         pearlSlot = slot;
         oldSlot = mc.player.getInventory().getSelectedSlot();
+        targetYaw = angles[0];
+        targetPitch = angles[1];
         
-        // Не меняем слот если он уже нужный
+        // Поворачиваемся
+        mc.player.setYaw(targetYaw);
+        mc.player.setPitch(targetPitch);
+        
+        // Выбираем слот если нужно
         if (oldSlot != pearlSlot) {
-            targetYaw = angles[0];
-            targetPitch = angles[1];
-            
-            // Поворачиваемся
-            mc.player.setYaw(targetYaw);
-            mc.player.setPitch(targetPitch);
-            
-            // Выбираем слот
             mc.player.getInventory().setSelectedSlot(pearlSlot);
             if (mc.getNetworkHandler() != null) {
                 mc.getNetworkHandler().sendPacket(new UpdateSelectedSlotC2SPacket(pearlSlot));
             }
-            
-            isProcessing = true;
-            delayTicks = 2;
-            lastThrowTime = System.currentTimeMillis();
-            mc.player.sendMessage(Text.literal("§a[SmartPearl] Кидаю перл!"), true);
-        } else {
-            // Если перл уже в руке - сразу бросаем
-            targetYaw = angles[0];
-            targetPitch = angles[1];
-            mc.player.setYaw(targetYaw);
-            mc.player.setPitch(targetPitch);
-            
-            throwPearlImmediately();
         }
+        
+        isProcessing = true;
+        canTrigger = false; // Запрещаем новый запуск
+        delayTicks = 2;
+        lastThrowTime = System.currentTimeMillis();
+        mc.player.sendMessage(Text.literal("§a[SmartPearl] Кидаю перл!"), true);
     }
 
     public static void onTick() {
@@ -85,9 +77,14 @@ public class SmartPearlManager {
 
         if (delayTicks == 0) {
             // Бросаем перл
-            throwPearlImmediately();
+            ItemStack stack = mc.player.getMainHandStack();
+            if (stack.getItem() instanceof EnderPearlItem && mc.interactionManager != null) {
+                mc.interactionManager.interactItem(mc.player, Hand.MAIN_HAND);
+                mc.player.swingHand(Hand.MAIN_HAND);
+            }
+            delayTicks = 2; // Задержка перед возвратом слота
         } else if (delayTicks < 0) {
-            // Возвращаем старый слот только если он отличается
+            // Возвращаем старый слот
             if (oldSlot != -1 && oldSlot != pearlSlot) {
                 mc.player.getInventory().setSelectedSlot(oldSlot);
                 if (mc.getNetworkHandler() != null) {
@@ -95,22 +92,13 @@ public class SmartPearlManager {
                 }
             }
             
-            // Сброс состояния
+            // Сброс состояния и разрешение на новый запуск
             isProcessing = false;
+            canTrigger = true; 
             delayTicks = 0;
             pearlSlot = -1;
             oldSlot = -1;
         }
-    }
-    
-    private static void throwPearlImmediately() {
-        MinecraftClient mc = MinecraftClient.getInstance();
-        ItemStack stack = mc.player.getMainHandStack();
-        if (stack.getItem() instanceof EnderPearlItem && mc.interactionManager != null) {
-            mc.interactionManager.interactItem(mc.player, Hand.MAIN_HAND);
-            mc.player.swingHand(Hand.MAIN_HAND);
-        }
-        delayTicks = 2; // Задержка перед возвратом слота
     }
 
     private static int findPearlSlot(MinecraftClient mc) {
