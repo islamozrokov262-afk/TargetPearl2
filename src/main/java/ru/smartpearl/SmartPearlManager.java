@@ -78,14 +78,10 @@ public class SmartPearlManager {
 
             case 2:
                 // Этап 2: Плавно поворачиваемся и отправляем пакет движения
-                // ВАЖНО: Не используем setYaw напрямую без пакета, иначе рассинхрон!
+                // ИСПРАВЛЕНО: правильный конструктор для Minecraft 1.21+
                 if (mc.getNetworkHandler() != null) {
-                    // Отправляем полный пакет движения с новыми углами
-                    // Это говорит серверу: "Я теперь смотрю сюда"
                     mc.getNetworkHandler().sendPacket(new PlayerMoveC2SPacket.Full(
-                        mc.player.getX(),
-                        mc.player.getY(),
-                        mc.player.getZ(),
+                        mc.player.getPos(), // Позиция как Vec3d
                         targetYaw,
                         targetPitch,
                         mc.player.isOnGround()
