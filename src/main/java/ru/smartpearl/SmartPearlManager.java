@@ -17,17 +17,17 @@ public class SmartPearlManager {
     private static float targetYaw = 0f;
     private static float targetPitch = 0f;
     
-    // Простая защита от спама
     private static boolean isProcessing = false;
+    private static boolean pearlThrown = false; // Флаг для однократного броска
     private static long lastThrowTime = 0;
-    private static final int THROW_COOLDOWN_MS = 800; // 800мс - оптимально для GrimAC
+    private static final int THROW_COOLDOWN_MS = 1000;
 
     public static void triggerThrow() {
         MinecraftClient mc = MinecraftClient.getInstance();
         if (mc.player == null || mc.currentScreen != null) return;
 
-        // Простая проверка: если процесс идет или кулдаун не прошел
-        if (isProcessing || System.currentTimeMillis() - lastThrowTime < THROW_COOLDOWN_MS) {
+        // Если уже идет процесс или перл уже брошен - игнорируем
+        if (isProcessing || pearlThrown || System.currentTimeMillis() - lastThrowTime < THROW_COOLDOWN_MS) {
             return;
         }
 
@@ -44,12 +44,14 @@ public class SmartPearlManager {
 
         float[] angles = calculateThrowAngles(mc, PearlTracker.rememberedLandingSpot);
 
+        // ПОЛНАЯ ОЧИСТКА ПЕРЕД НОВЫМ ЗАПУСКОМ
+        cleanupAll();
+        
         pearlSlot = slot;
         oldSlot = mc.player.getInventory().getSelectedSlot();
         targetYaw = angles[0];
         targetPitch = angles[1];
 
-        // Поворот и смена слота
         mc.player.setYaw(targetYaw);
         mc.player.setPitch(targetPitch);
         
@@ -61,7 +63,8 @@ public class SmartPearlManager {
         }
 
         isProcessing = true;
-        delayTicks = 2; // Минимальная задержка как в клик-перле
+        pearlThrown = false;
+        delayTicks = 2;
         lastThrowTime = System.currentTimeMillis();
     }
 
@@ -71,16 +74,17 @@ public class SmartPearlManager {
 
         delayTicks--;
 
-        if (delayTicks == 0) {
-            // Бросок
+        if (delayTicks == 0 && !pearlThrown) {
+            // Бросок ТОЛЬКО один раз
             ItemStack stack = mc.player.getMainHandStack();
             if (stack.getItem() instanceof EnderPearlItem && mc.interactionManager != null) {
                 mc.interactionManager.interactItem(mc.player, Hand.MAIN_HAND);
                 mc.player.swingHand(Hand.MAIN_HAND);
             }
-            delayTicks = 2; // Задержка перед возвратом
-        } else if (delayTicks < 0) {
-            // Возврат слота
+            pearlThrown = true; // Помечаем что бросили
+            delayTicks = 3; // Задержка перед завершением
+        } else if (delayTicks <= 0) {
+            // ВОЗВРАТ СЛОТА И ПОЛНАЯ ОЧИСТКА
             if (oldSlot != -1 && oldSlot != pearlSlot) {
                 mc.player.getInventory().setSelectedSlot(oldSlot);
                 if (mc.getNetworkHandler() != null) {
@@ -88,12 +92,20 @@ public class SmartPearlManager {
                 }
             }
             
-            // Полный сброс
-            isProcessing = false;
-            delayTicks = 0;
-            pearlSlot = -1;
-            oldSlot = -1;
+            // ПОЛНЫЙ СБРОС ВСЕХ ПЕРЕМЕННЫХ
+            cleanupAll();
         }
+    }
+
+    // МЕТОД ДЛЯ ПОЛНОЙ ОЧИСТКИ ВСЕХ "ХВОСТОВ"
+    private static void cleanupAll() {
+        isProcessing = false;
+        pearlThrown = false;
+        delayTicks = 0;
+        pearlSlot = -1;
+        oldSlot = -1;
+        targetYaw = 0f;
+        targetPitch = 0f;
     }
 
     public static boolean isBusy() {
