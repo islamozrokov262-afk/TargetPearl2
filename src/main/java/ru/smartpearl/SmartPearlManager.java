@@ -3,7 +3,6 @@ package ru.smartpearl;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.item.EnderPearlItem;
 import net.minecraft.item.ItemStack;
-import net.minecraft.network.packet.c2s.play.PlayerMoveC2SPacket;
 import net.minecraft.network.packet.c2s.play.UpdateSelectedSlotC2SPacket;
 import net.minecraft.text.Text;
 import net.minecraft.util.Hand;
@@ -55,14 +54,14 @@ public class SmartPearlManager {
                 mc.player.getInventory().setSelectedSlot(pearlSlot);
                 if (mc.getNetworkHandler() != null) {
                     mc.getNetworkHandler().sendPacket(new UpdateSelectedSlotC2SPacket(pearlSlot));
-                    mc.getNetworkHandler().sendPacket(new PlayerMoveC2SPacket.LookAndOnGround(
-                            targetYaw, targetPitch, mc.player.isOnGround(), mc.player.horizontalCollision
-                    ));
+                    // УБРАЛ problematic пакет движения - он вызывал кик
+                    // mc.getNetworkHandler().sendPacket(new PlayerMoveC2SPacket.LookAndOnGround(...));
                 }
                 mc.player.setYaw(targetYaw);
                 mc.player.setPitch(targetPitch);
                 throwStage = 2;
                 break;
+                
             case 2:
                 ItemStack stack = mc.player.getMainHandStack();
                 if (stack.getItem() instanceof EnderPearlItem && mc.interactionManager != null) {
@@ -71,6 +70,7 @@ public class SmartPearlManager {
                 }
                 throwStage = 3;
                 break;
+                
             case 3:
                 mc.player.getInventory().setSelectedSlot(oldSlot);
                 if (mc.getNetworkHandler() != null) {
@@ -100,7 +100,7 @@ public class SmartPearlManager {
         float bestPitch = directPitch;
         double minDiff = Double.MAX_VALUE;
 
-        for (float pitch = Math.min(85.0f, directPitch + 10.0f); pitch >= -85.0f && pitch >= directPitch - 60.0f; pitch -= 0.5f) {
+        for (float pitch = Math.min(85.0f, directPitch + 10.0f); pitch >= -85.0f && pitch >= directPitch - 60.0f; pitch -= 1.0f) {
             Vec3d land = simulatePlayerThrow(mc, eyePos, yaw, pitch);
             double dist = land.distanceTo(targetPos);
             if (dist < minDiff) {
@@ -124,7 +124,7 @@ public class SmartPearlManager {
         for (int i = 0; i < 200; i++) {
             Vec3d nextPos = pos.add(vel);
             HitResult hit = mc.world.raycast(new RaycastContext(
-                    pos, nextPos, RaycastContext.ShapeType.COLLIDER, RaycastContext.FluidHandling.NONE, mc.player
+                pos, nextPos, RaycastContext.ShapeType.COLLIDER, RaycastContext.FluidHandling.NONE, mc.player
             ));
             if (hit.getType() != HitResult.Type.MISS) return hit.getPos();
             pos = nextPos;
