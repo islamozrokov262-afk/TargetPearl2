@@ -78,7 +78,7 @@ public class SmartPearlManager {
 
             case 2:
                 // Этап 2: Плавно поворачиваемся и отправляем пакет движения
-                // ИСПРАВЛЕНО для Minecraft 1.21.11: используем отдельные координаты + правильный конструктор
+                // ИСПРАВЛЕНО для Minecraft 1.21.11: используем 7 параметров в конструкторе
                 if (mc.getNetworkHandler() != null) {
                     mc.getNetworkHandler().sendPacket(new PlayerMoveC2SPacket.Full(
                         mc.player.getX(),
@@ -86,7 +86,8 @@ public class SmartPearlManager {
                         mc.player.getZ(),
                         targetYaw,
                         targetPitch,
-                        mc.player.isOnGround()
+                        mc.player.isOnGround(),
+                        true // changePosition - говорим серверу, что позиция изменилась (даже если нет)
                     ));
                 }
                 // Локально тоже обновляем, чтобы визуально не дергалось
