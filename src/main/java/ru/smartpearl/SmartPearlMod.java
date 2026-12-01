@@ -12,21 +12,19 @@ public class SmartPearlMod implements ClientModInitializer {
 
     @Override
     public void onInitializeClient() {
-        // Используем стандартную категорию MISC, которая точно существует
         smartPearlKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
                 "key.smartpearl.smartpearl",
                 InputUtil.Type.MOUSE,
                 GLFW.GLFW_MOUSE_BUTTON_4,
-                KeyBinding.Category.MISC // <-- ИСПОЛЬЗУЕМ СТАНДАРТНУЮ КАТЕГОРИЮ
+                KeyBinding.Category.MISC
         ));
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             if (client.player == null) return;
             PearlTracker.onTick(client);
             SmartPearlManager.onTick();
-            
-            // В 1.21.11 правильнее использовать consumeClick() для обработки нажатий
-            while (smartPearlKey.consumeClick()) {
+
+            while (smartPearlKey.wasPressed()) {
                 SmartPearlManager.triggerThrow();
             }
         });
