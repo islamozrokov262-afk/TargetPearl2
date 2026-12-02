@@ -9,7 +9,7 @@ import net.minecraft.util.Hand;
 import net.minecraft.util.hit.HitResult;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.RaycastContext;
-import java.util.Random;
+import java.util.Random; // ← ДОБАВИЛ
 
 public class SmartPearlManager {
     // Состояние процесса
@@ -23,9 +23,9 @@ public class SmartPearlManager {
     private static boolean isProcessing = false;
     private static boolean pearlThrown = false;
     private static long lastThrowTime = 0;
-    private static final int THROW_COOLDOWN_MS = 1500; // Увеличил до 1.5 секунд
+    private static final int THROW_COOLDOWN_MS = 1500; // ← ИЗМЕНИЛ с 1000 на 1500
     
-    // Для рандомизации
+    // ДЛЯ РАНДОМИЗАЦИИ ← ДОБАВИЛ
     private static final Random random = new Random();
 
     /**
@@ -40,7 +40,7 @@ public class SmartPearlManager {
             return;
         }
 
-        // === ГЛАВНЫЙ ФИКС: ПОЛНАЯ ОЧИСТКА ПЕРЕД СТАРТОМ ===
+        // === ГЛАВНЫЙ ФИКС: ПОЛНАЯ ОЧИСТКА ПЕРЕД СТАРТОМ === ← ДОБАВИЛ ЭТУ СТРОКУ
         resetProcess();
 
         // Проверка времени процесса (защита от зависаний)
@@ -61,11 +61,10 @@ public class SmartPearlManager {
 
         float[] angles = calculateThrowAngles(mc, PearlTracker.rememberedLandingSpot);
 
-        // Заполняем данные для нового цикла
         pearlSlot = slot;
         oldSlot = mc.player.getInventory().getSelectedSlot();
         
-        // ДОБАВЛЯЕМ МИКРО-ШУМ В УГЛЫ (±0.5 градуса)
+        // РАНДОМИЗАЦИЯ УГЛОВ ±0.5 ГРАДУСА ← ДОБАВИЛ
         targetYaw = angles[0] + (random.nextFloat() - 0.5f) * 1.0f;
         targetPitch = angles[1] + (random.nextFloat() - 0.5f) * 1.0f;
 
@@ -84,7 +83,7 @@ public class SmartPearlManager {
         isProcessing = true;
         pearlThrown = false;
         
-        // РАНДОМИЗИРОВАННАЯ ЗАДЕРЖКА ПЕРЕД БРОСКОМ (2-4 тика)
+        // РАНДОМИЗИРОВАННАЯ ЗАДЕРЖКА 2-4 ТИКА ← ИЗМЕНИЛ с delayTicks = 2
         delayTicks = 2 + random.nextInt(3);
         
         lastThrowTime = System.currentTimeMillis();
@@ -108,7 +107,7 @@ public class SmartPearlManager {
         delayTicks--;
 
         if (delayTicks == 0 && !pearlThrown) {
-            // ЭТАП БРОСКА
+            // Бросок
             int currentSlot = mc.player.getInventory().getSelectedSlot();
             ItemStack stack = mc.player.getMainHandStack();
             
@@ -127,7 +126,7 @@ public class SmartPearlManager {
                 return;
             }
 
-            // РАНДОМИЗИРОВАННАЯ ЗАДЕРЖКА ПОСЛЕ БРОСКА (3-5 тиков)
+            // РАНДОМИЗИРОВАННАЯ ЗАДЕРЖКА 3-5 ТИКОВ ← ИЗМЕНИЛ с delayTicks = 4
             delayTicks = 3 + random.nextInt(3);
         } else if (delayTicks <= 0) {
             // Завершение
@@ -136,7 +135,7 @@ public class SmartPearlManager {
     }
 
     /**
-     * Полный сброс всех переменных.
+     * Полный сброс всех переменных. ← ДОБАВИЛ ЭТОТ МЕТОД
      */
     private static void resetProcess() {
         isProcessing = false;
@@ -149,7 +148,7 @@ public class SmartPearlManager {
     }
 
     /**
-     * Принудительный сброс с очисткой состояния.
+     * Принудительный сброс с очисткой состояния. ← ДОБАВИЛ ЭТОТ МЕТОД
      */
     private static void forceReset() {
         // Пытаемся вернуть слот, если процесс оборвался резко
