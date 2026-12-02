@@ -3,6 +3,7 @@ package ru.smartpearl;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.item.EnderPearlItem;
 import net.minecraft.item.ItemStack;
+import net.minecraft.network.packet.c2s.play.PlayerMoveC2SPacket;
 import net.minecraft.network.packet.c2s.play.UpdateSelectedSlotC2SPacket;
 import net.minecraft.text.Text;
 import net.minecraft.util.Hand;
@@ -22,13 +23,12 @@ public class SmartPearlManager {
     private static boolean isProcessing = false;
     private static boolean pearlThrown = false;
     private static long lastThrowTime = 0;
+    private static final int THROW_COOLDOWN_MS = 1000; // Вернул 1 секунду
     
-    // УВЕЛИЧЕНО ДО 2000МС (2 СЕКУНДЫ) - ЭТО КРИТИЧНО ДЛЯ СИНХРОНИЗАЦИИ С СЕРВЕРОМ
-    private static final int THROW_COOLDOWN_MS = 2000; 
-    
-    // Дополнительная защита от рассинхрона (возвращено из твоего кода)
-    private static long processStartTime = 0;
-    private static final int MAX_PROCESS_TIME_MS = 5000; // Максимальное время процесса (увеличил для надежности)
+    // Для плавного поворота
+    private static float currentYaw = 0f;
+    private static float currentPitch = 0f;
+    private static final float ROTATION_SPEED = 15.0f; // Градусов за тик
 
     /**
      * Вызывается из SmartPearlMod при нажатии кнопки.
@@ -37,50 +37,40 @@ public class SmartPearlManager {
         MinecraftClient mc = MinecraftClient.getInstance();
         if (mc.player == null || mc.currentScreen != null) return;
 
-        // Жесткая проверка: если процесс идет или недавно был - игнорируем
         if (isProcessing || System.currentTimeMillis() - lastThrowTime < THROW_COOLDOWN_MS) {
             return;
         }
 
-        // === ГЛАВНЫЙ ФИКС: ПОЛНАЯ ОЧИСТКА ПЕРЕД СТАРТОМ ===
+        // Очистка перед стартом
         resetProcess();
 
-        // Проверка времени процесса (защита от зависаний, если вдруг что-то осталось)
-        if (System.currentTimeMillis() - processStartTime > MAX_PROCESS_TIME_MS) {
-            forceReset();
-        }
-
         if (!PearlTracker.hasValidTarget()) {
-            mc.player.sendMessage(Text.literal("§c[SmartPearl] Нет активной цели!"), true);
+            mc.player.sendMessage(Text.literal("§c[SmartPearl] Нет цели!"), true);
             return;
         }
 
         int slot = findPearlSlot(mc);
         if (slot == -1) {
-            mc.player.sendMessage(Text.literal("§c[SmartPearl] Нет перлов в хотбаре!"), true);
+            mc.player.sendMessage(Text.literal("§c[SmartPearl] Нет перлов!"), true);
             return;
         }
 
         float[] angles = calculateThrowAngles(mc, PearlTracker.rememberedLandingSpot);
 
-        // Заполняем данные для нового цикла
         pearlSlot = slot;
         oldSlot = mc.player.getInventory().getSelectedSlot();
         
-        // Если слот не меняется, ставим флаг -1, чтобы не отправлять лишний пакет возврата
-        if (oldSlot == pearlSlot) {
-            oldSlot = -1; 
-        }
-
+        // Сохраняем текущие углы для плавного поворота
+        currentYaw = mc.player.getYaw();
+        currentPitch = mc.player.getPitch();
+        
         targetYaw = angles[0];
         targetPitch = angles[1];
 
-        // Поворот
-        mc.player.setYaw(targetYaw);
-        mc.player.setPitch(targetPitch);
-        
-        // Смена слота (только если нужно)
-        if (oldSlot != -1) {
+        // НЕ ПОВОРАЧИВАЕМ РЕЗКО! Просто запоминаем цель.
+        // Поворот будет происходить плавно в onTick()
+
+        if (oldSlot != pearlSlot) {
             mc.player.getInventory().setSelectedSlot(pearlSlot);
             if (mc.getNetworkHandler() != null) {
                 mc.getNetworkHandler().sendPacket(new UpdateSelectedSlotC2SPacket(pearlSlot));
@@ -89,11 +79,10 @@ public class SmartPearlManager {
 
         isProcessing = true;
         pearlThrown = false;
-        delayTicks = 2;
+        delayTicks = 5; // Увеличил время на плавный поворот (5 тиков)
         lastThrowTime = System.currentTimeMillis();
-        processStartTime = System.currentTimeMillis();
         
-        mc.player.sendMessage(Text.literal("§a[SmartPearl] Бросок..."), true);
+        mc.player.sendMessage(Text.literal("§a[SmartPearl] Прицеливание..."), true);
     }
 
     public static void onTick() {
@@ -102,71 +91,78 @@ public class SmartPearlManager {
             return;
         }
 
-        // Защита от зависания процесса (возвращено из твоего кода)
-        if (System.currentTimeMillis() - processStartTime > MAX_PROCESS_TIME_MS) {
-            System.out.println("[SmartPearl] Таймаут процесса, принудительный сброс");
-            forceReset();
-            return;
-        }
-
         delayTicks--;
 
-        if (delayTicks == 0 && !pearlThrown) {
-            // ЭТАП БРОСКА
-            int currentSlot = mc.player.getInventory().getSelectedSlot();
-            ItemStack stack = mc.player.getMainHandStack();
+        // ЭТАП ПЛАВНОГО ПОВОРОТА (пока delayTicks > 0)
+        if (delayTicks > 0) {
+            // Плавно приближаем текущие углы к целевым
+            float yawDiff = targetYaw - currentYaw;
+            float pitchDiff = targetPitch - currentPitch;
             
-            // Строгая проверка перед броском
-            if (currentSlot == pearlSlot && stack.getItem() instanceof EnderPearlItem) {
-                if (mc.interactionManager != null) {
-                    mc.interactionManager.interactItem(mc.player, Hand.MAIN_HAND);
-                    mc.player.swingHand(Hand.MAIN_HAND);
-                }
-                pearlThrown = true;
-                mc.player.sendMessage(Text.literal("§a[SmartPearl] Перл брошен!"), true);
+            // Нормализация углов (чтобы не крутился на 360)
+            while (yawDiff > 180) yawDiff -= 360;
+            while (yawDiff < -180) yawDiff += 360;
+
+            if (Math.abs(yawDiff) > ROTATION_SPEED) {
+                currentYaw += Math.signum(yawDiff) * ROTATION_SPEED;
             } else {
-                // Если что-то пошло не так (слот сменился), прерываем безопасно
-                System.out.println("[SmartPearl] Отмена: неверный слот или предмет");
+                currentYaw = targetYaw;
+            }
+
+            if (Math.abs(pitchDiff) > ROTATION_SPEED) {
+                currentPitch += Math.signum(pitchDiff) * ROTATION_SPEED;
+            } else {
+                currentPitch = targetPitch;
+            }
+
+            // Применяем углы локально и отправляем пакет серверу
+            mc.player.setYaw(currentYaw);
+            mc.player.setPitch(currentPitch);
+            
+            if (mc.getNetworkHandler() != null) {
+                mc.getNetworkHandler().sendPacket(new PlayerMoveC2SPacket.LookAndOnGround(
+                    currentYaw, currentPitch, mc.player.isOnGround()
+                ));
+            }
+            return; // Ждем следующего тика для продолжения поворота
+        }
+
+        // ЭТАП БРОСКА (когда поворот завершен)
+        if (!pearlThrown) {
+            ItemStack stack = mc.player.getMainHandStack();
+            if (mc.player.getInventory().getSelectedSlot() == pearlSlot && 
+                stack.getItem() instanceof EnderPearlItem && 
+                mc.interactionManager != null) {
+                
+                mc.interactionManager.interactItem(mc.player, Hand.MAIN_HAND);
+                mc.player.swingHand(Hand.MAIN_HAND);
+                pearlThrown = true;
+            } else {
                 forceReset();
                 return;
             }
-
-            // Увеличил задержку после броска до 4 тиков для надежности
-            delayTicks = 4; 
+            delayTicks = 2; // Короткая пауза перед возвратом
         } else if (delayTicks <= 0) {
-            // ЭТАП ЗАВЕРШЕНИЯ
-            
-            // ВОЗВРАТ СЛОТА (делаем всегда, если он был изменен)
-            if (oldSlot != -1) {
+            // ВОЗВРАТ СЛОТА
+            if (oldSlot != -1 && oldSlot != pearlSlot) {
                 mc.player.getInventory().setSelectedSlot(oldSlot);
                 if (mc.getNetworkHandler() != null) {
                     mc.getNetworkHandler().sendPacket(new UpdateSelectedSlotC2SPacket(oldSlot));
                 }
             }
-            
-            // Завершаем процесс
             forceReset();
         }
     }
 
-    /**
-     * Полный сброс всех переменных.
-     */
     private static void resetProcess() {
         isProcessing = false;
         pearlThrown = false;
         delayTicks = 0;
         pearlSlot = -1;
         oldSlot = -1;
-        targetYaw = 0f;
-        targetPitch = 0f;
-        processStartTime = 0;
+        // Не сбрасываем currentYaw/Pitch, чтобы не дергать камеру
     }
 
-    /**
-     * Принудительный сброс с очисткой состояния.
-     * Пытается вернуть слот, если процесс оборвался резко.
-     */
     private static void forceReset() {
         MinecraftClient mc = MinecraftClient.getInstance();
         if (mc.player != null && oldSlot != -1 && oldSlot != pearlSlot) {
@@ -181,8 +177,6 @@ public class SmartPearlManager {
     public static boolean isBusy() {
         return isProcessing;
     }
-
-    // --- Вспомогательные методы ---
 
     private static int findPearlSlot(MinecraftClient mc) {
         for (int i = 0; i < 9; i++) {
@@ -211,7 +205,6 @@ public class SmartPearlManager {
                 bestPitch = pitch;
             }
         }
-
         return new float[]{yaw, bestPitch};
     }
 
