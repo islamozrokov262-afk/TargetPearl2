@@ -40,13 +40,14 @@ public class SmartPearlManager {
 
         switch (throwStage) {
             case 1:
-                // Просто меняем слот через штатный метод — клиент сам отправит пакет
+                // Шаг 1: Меняем слот штатным методом (без ручных пакетов) и поворачиваемся
                 mc.player.getInventory().setSelectedSlot(pearlSlot); 
                 mc.player.setYaw(targetYaw);
                 mc.player.setPitch(targetPitch);
                 throwStage = 2;
                 break;
             case 2:
+                // Шаг 2: Кидаем перл
                 ItemStack stack = mc.player.getMainHandStack();
                 if (stack.getItem() instanceof EnderPearlItem && mc.interactionManager != null) {
                     mc.interactionManager.interactItem(mc.player, Hand.MAIN_HAND);
@@ -55,12 +56,66 @@ public class SmartPearlManager {
                 throwStage = 3;
                 break;
             case 3:
-                // Возвращаем старый слот
+                // Шаг 3: Возвращаем старый слот
                 mc.player.getInventory().setSelectedSlot(oldSlot); 
                 throwStage = 0;
                 break;
         }
     }
 
-    // ... остальные методы (findPearlSlot, calculateThrowAngles, simulatePlayerThrow) оставляем без изменений
+    // --- Вспомогательные методы (которые ты случайно удалил) ---
+
+    private static int findPearlSlot(MinecraftClient mc) {
+        for (int i = 0; i < 9; i++) {
+            if (mc.player.getInventory().getStack(i).getItem() instanceof EnderPearlItem) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    private static float[] calculateThrowAngles(MinecraftClient mc, Vec3d targetPos) {
+        Vec3d eyePos = mc.player.getEyePos();
+        double dx = targetPos.x - eyePos.x;
+        double dz = targetPos.z - eyePos.z;
+        double dy = targetPos.y - eyePos.y;
+        double distXZ = Math.sqrt(dx * dx + dz * dz);
+
+        float yaw = (float) (Math.toDegrees(Math.atan2(dz, dx)) - 90.0F);
+        float directPitch = (float) -Math.toDegrees(Math.atan2(dy, distXZ));
+        float bestPitch = directPitch;
+        double minDiff = Double.MAX_VALUE;
+
+        // Ищем идеальный угол, симулируя полет перла
+        for (float pitch = directPitch; pitch >= -85.0f && pitch >= directPitch - 50.0f; pitch -= 0.5f) {
+            Vec3d land = simulatePlayerThrow(mc, eyePos, yaw, pitch);
+            double dist = land.distanceTo(targetPos);
+            if (dist < minDiff) {
+                minDiff = dist;
+                bestPitch = pitch;
+            }
+        }
+        return new float[]{yaw, bestPitch};
+    }
+
+    private static Vec3d simulatePlayerThrow(MinecraftClient mc, Vec3d eyePos, float yaw, float pitch) {
+        double f = 1.5; // Скорость броска перла
+        double vx = -Math.sin(Math.toRadians(yaw)) * Math.cos(Math.toRadians(pitch)) * f;
+        double vy = -Math.sin(Math.toRadians(pitch)) * f;
+        double vz = Math.cos(Math.toRadians(yaw)) * Math.cos(Math.toRadians(pitch)) * f;
+        
+        Vec3d vel = new Vec3d(vx, vy, vz);
+        Vec3d pos = eyePos;
+
+        for (int i = 0; i < 200; i++) {
+            Vec3d nextPos = pos.add(vel);
+            HitResult hit = mc.world.raycast(new RaycastContext(
+                    pos, nextPos, RaycastContext.ShapeType.COLLIDER, RaycastContext.FluidHandling.NONE, mc.player
+            ));
+            if (hit.getType() != HitResult.Type.MISS) return hit.getPos();
+            pos = nextPos;
+            vel = new Vec3d(vel.x * 0.99, vel.y * 0.99 - 0.03, vel.z * 0.99);
+        }
+        return pos;
+    }
 }
