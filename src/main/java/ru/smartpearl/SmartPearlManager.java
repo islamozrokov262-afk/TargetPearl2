@@ -9,7 +9,6 @@ import net.minecraft.util.Hand;
 import net.minecraft.util.hit.HitResult;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.RaycastContext;
-import java.util.Random;
 
 public class SmartPearlManager {
     // Состояние процесса
@@ -18,15 +17,16 @@ public class SmartPearlManager {
     private static int oldSlot = -1;
     private static float targetYaw = 0f;
     private static float targetPitch = 0f;
+    
+    // Сохраняем оригинальные углы игрока
+    private static float originalYaw = 0f;
+    private static float originalPitch = 0f;
 
     // Флаги защиты
     private static boolean isProcessing = false;
     private static boolean pearlThrown = false;
     private static long lastThrowTime = 0;
-    private static final int THROW_COOLDOWN_MS = 2000; // УВЕЛИЧЕНО до 2 секунд
-    
-    // Для добавления случайности
-    private static final Random random = new Random();
+    private static final int THROW_COOLDOWN_MS = 1500; // 1.5 секунды
 
     /**
      * Вызывается из SmartPearlMod при нажатии кнопки.
@@ -35,12 +35,12 @@ public class SmartPearlManager {
         MinecraftClient mc = MinecraftClient.getInstance();
         if (mc.player == null || mc.currentScreen != null) return;
 
-        // Строгая проверка: если процесс идет ИЛИ кулдаун не прошел
+        // Строгая проверка
         if (isProcessing || System.currentTimeMillis() - lastThrowTime < THROW_COOLDOWN_MS) {
             return;
         }
 
-        // Полная очистка перед стартом
+        // ПОЛНАЯ ОЧИСТКА ПЕРЕД СТАРТОМ
         resetProcess();
 
         if (!PearlTracker.hasValidTarget()) {
@@ -59,11 +59,14 @@ public class SmartPearlManager {
         pearlSlot = slot;
         oldSlot = mc.player.getInventory().getSelectedSlot();
         
-        // ДОБАВЛЯЕМ МИКРО-ШУМ В УГЛЫ (±0.5 градуса)
-        targetYaw = angles[0] + (random.nextFloat() - 0.5f) * 1.0f;
-        targetPitch = angles[1] + (random.nextFloat() - 0.5f) * 1.0f;
+        // Сохраняем текущие углы игрока
+        originalYaw = mc.player.getYaw();
+        originalPitch = mc.player.getPitch();
+        
+        targetYaw = angles[0];
+        targetPitch = angles[1];
 
-        // Поворачиваемся
+        // Поворачиваемся к цели
         mc.player.setYaw(targetYaw);
         mc.player.setPitch(targetPitch);
 
@@ -77,10 +80,7 @@ public class SmartPearlManager {
 
         isProcessing = true;
         pearlThrown = false;
-        
-        // СЛУЧАЙНАЯ ЗАДЕРЖКА ПЕРЕД БРОСКОМ (2-4 тика)
-        delayTicks = 2 + random.nextInt(3); 
-        
+        delayTicks = 2;
         lastThrowTime = System.currentTimeMillis();
         mc.player.sendMessage(Text.literal("§a[SmartPearl] Кидаю перл!"), true);
     }
@@ -96,7 +96,6 @@ public class SmartPearlManager {
             int currentSlot = mc.player.getInventory().getSelectedSlot();
             ItemStack stack = mc.player.getMainHandStack();
 
-            // СТРОГАЯ ПРОВЕРКА перед броском
             if (currentSlot == pearlSlot && 
                 stack.getItem() instanceof EnderPearlItem && 
                 mc.interactionManager != null) {
@@ -112,17 +111,30 @@ public class SmartPearlManager {
                 return;
             }
             
-            // СЛУЧАЙНАЯ ЗАДЕРЖКА ПОСЛЕ БРОСКА (3-5 тиков)
-            delayTicks = 3 + random.nextInt(3); 
+            delayTicks = 3;
 
         } else if (delayTicks <= 0) {
+            // ВОЗВРАЩАЕМ ОРИГИНАЛЬНЫЕ УГЛЫ ПЕРЕД ЗАВЕРШЕНИЕМ
+            if (mc.player != null) {
+                mc.player.setYaw(originalYaw);
+                mc.player.setPitch(originalPitch);
+            }
+            
+            // Возвращаем старый слот
+            if (oldSlot != -1 && oldSlot != pearlSlot) {
+                mc.player.getInventory().setSelectedSlot(oldSlot);
+                if (mc.getNetworkHandler() != null) {
+                    mc.getNetworkHandler().sendPacket(new UpdateSelectedSlotC2SPacket(oldSlot));
+                }
+            }
+            
             // Завершаем процесс
             resetProcess();
         }
     }
 
     /**
-     * Полный сброс процесса
+     * Полный сброс процесса с очисткой углов
      */
     private static void resetProcess() {
         isProcessing = false;
@@ -132,6 +144,8 @@ public class SmartPearlManager {
         oldSlot = -1;
         targetYaw = 0f;
         targetPitch = 0f;
+        originalYaw = 0f;
+        originalPitch = 0f;
     }
 
     public static boolean isBusy() {
