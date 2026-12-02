@@ -16,10 +16,12 @@ public class PearlTracker {
     private static final Set<UUID> seenPearls = new HashSet<>();
     public static Vec3d rememberedLandingSpot = null;
     public static long lastTrackedTime = 0;
-    private static final long MEMORY_DURATION_MS = 5000; // Увеличили до 5 секунд
+    private static final long MEMORY_DURATION_MS = 5000; // 5 секунд
 
     public static void onTick(MinecraftClient mc) {
         if (mc.player == null || mc.world == null) return;
+        
+        // Очищаем старую цель, если она устарела
         if (System.currentTimeMillis() - lastTrackedTime > MEMORY_DURATION_MS) {
             rememberedLandingSpot = null;
         }
@@ -27,12 +29,13 @@ public class PearlTracker {
         for (Entity entity : mc.world.getEntities()) {
             if (entity instanceof EnderPearlEntity pearl) {
                 UUID pearlId = pearl.getUuid();
-                // Увеличили порог age до 20 тиков (1 сек), чтобы не пропускать перлы из-за пинга
+                
+                // Пропускаем, если уже видели этот перл или он слишком старый
                 if (seenPearls.contains(pearlId) || pearl.age > 20) continue;
 
                 Entity owner = pearl.getOwner();
-                // Проверяем чужой перл (или если owner == null на некоторых серверах)
-                if (owner != mc.player && (owner == null || (owner instanceof PlayerEntity && mc.player.distanceTo(owner) < 60.0f))) {
+                // Проверяем, что это чужой перл
+                if (owner != mc.player && (owner == null || (owner instanceof PlayerEntity && mc.player.distanceTo(owner) > 5.0f))) {
                     rememberedLandingSpot = predictPearlLanding(mc, pearl);
                     lastTrackedTime = System.currentTimeMillis();
                     seenPearls.add(pearlId);
@@ -47,14 +50,20 @@ public class PearlTracker {
         return rememberedLandingSpot != null && (System.currentTimeMillis() - lastTrackedTime <= MEMORY_DURATION_MS);
     }
 
+    // НОВЫЙ МЕТОД: Принудительная очистка цели
+    public static void clearTarget() {
+        rememberedLandingSpot = null;
+        lastTrackedTime = 0;
+    }
+
     private static Vec3d predictPearlLanding(MinecraftClient mc, EnderPearlEntity pearl) {
-        Vec3d pos = pearl.getEntityPos();
+        Vec3d pos = pearl.getPos();
         Vec3d vel = pearl.getVelocity();
 
         for (int i = 0; i < 200; i++) {
             Vec3d nextPos = pos.add(vel);
             HitResult hit = mc.world.raycast(new RaycastContext(
-                    pos, nextPos, RaycastContext.ShapeType.COLLIDER, RaycastContext.FluidHandling.NONE, pearl
+                pos, nextPos, RaycastContext.ShapeType.COLLIDER, RaycastContext.FluidHandling.NONE, pearl
             ));
             if (hit.getType() != HitResult.Type.MISS) return hit.getPos();
             pos = nextPos;
