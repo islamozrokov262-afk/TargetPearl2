@@ -8,6 +8,8 @@ group = project.maven_group
 repositories {
     mavenCentral()
     maven { url = 'https://maven.fabricmc.net/' }
+    maven { url = 'https://repo.maven.apache.org/maven2/' }
+    maven { url = 'https://plugins.gradle.org/m2/' }
 }
 
 dependencies {
@@ -20,6 +22,7 @@ dependencies {
 processResources {
     inputs.property "version", project.version
     filteringCharset "UTF-8"
+    
     filesMatching("fabric.mod.json") {
         expand "version": project.version
     }
