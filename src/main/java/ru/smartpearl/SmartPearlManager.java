@@ -9,7 +9,6 @@ import net.minecraft.util.Hand;
 import net.minecraft.util.hit.HitResult;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.RaycastContext;
-import java.util.Random; // ← ДОБАВИЛ
 
 public class SmartPearlManager {
     // Состояние процесса
@@ -23,10 +22,13 @@ public class SmartPearlManager {
     private static boolean isProcessing = false;
     private static boolean pearlThrown = false;
     private static long lastThrowTime = 0;
-    private static final int THROW_COOLDOWN_MS = 1500; // ← ИЗМЕНИЛ с 1000 на 1500
     
-    // ДЛЯ РАНДОМИЗАЦИИ ← ДОБАВИЛ
-    private static final Random random = new Random();
+    // УВЕЛИЧЕНО ДО 2000МС (2 СЕКУНДЫ) - ЭТО КРИТИЧНО ДЛЯ СИНХРОНИЗАЦИИ С СЕРВЕРОМ
+    private static final int THROW_COOLDOWN_MS = 2000; 
+    
+    // Дополнительная защита от рассинхрона (возвращено из твоего кода)
+    private static long processStartTime = 0;
+    private static final int MAX_PROCESS_TIME_MS = 5000; // Максимальное время процесса (увеличил для надежности)
 
     /**
      * Вызывается из SmartPearlMod при нажатии кнопки.
@@ -40,11 +42,11 @@ public class SmartPearlManager {
             return;
         }
 
-        // === ГЛАВНЫЙ ФИКС: ПОЛНАЯ ОЧИСТКА ПЕРЕД СТАРТОМ === ← ДОБАВИЛ ЭТУ СТРОКУ
+        // === ГЛАВНЫЙ ФИКС: ПОЛНАЯ ОЧИСТКА ПЕРЕД СТАРТОМ ===
         resetProcess();
 
-        // Проверка времени процесса (защита от зависаний)
-        if (System.currentTimeMillis() - lastThrowTime > 3000) {
+        // Проверка времени процесса (защита от зависаний, если вдруг что-то осталось)
+        if (System.currentTimeMillis() - processStartTime > MAX_PROCESS_TIME_MS) {
             forceReset();
         }
 
@@ -61,19 +63,24 @@ public class SmartPearlManager {
 
         float[] angles = calculateThrowAngles(mc, PearlTracker.rememberedLandingSpot);
 
+        // Заполняем данные для нового цикла
         pearlSlot = slot;
         oldSlot = mc.player.getInventory().getSelectedSlot();
         
-        // РАНДОМИЗАЦИЯ УГЛОВ ±0.5 ГРАДУСА ← ДОБАВИЛ
-        targetYaw = angles[0] + (random.nextFloat() - 0.5f) * 1.0f;
-        targetPitch = angles[1] + (random.nextFloat() - 0.5f) * 1.0f;
+        // Если слот не меняется, ставим флаг -1, чтобы не отправлять лишний пакет возврата
+        if (oldSlot == pearlSlot) {
+            oldSlot = -1; 
+        }
+
+        targetYaw = angles[0];
+        targetPitch = angles[1];
 
         // Поворот
         mc.player.setYaw(targetYaw);
         mc.player.setPitch(targetPitch);
         
-        // Смена слота
-        if (oldSlot != pearlSlot) {
+        // Смена слота (только если нужно)
+        if (oldSlot != -1) {
             mc.player.getInventory().setSelectedSlot(pearlSlot);
             if (mc.getNetworkHandler() != null) {
                 mc.getNetworkHandler().sendPacket(new UpdateSelectedSlotC2SPacket(pearlSlot));
@@ -82,11 +89,9 @@ public class SmartPearlManager {
 
         isProcessing = true;
         pearlThrown = false;
-        
-        // РАНДОМИЗИРОВАННАЯ ЗАДЕРЖКА 2-4 ТИКА ← ИЗМЕНИЛ с delayTicks = 2
-        delayTicks = 2 + random.nextInt(3);
-        
+        delayTicks = 2;
         lastThrowTime = System.currentTimeMillis();
+        processStartTime = System.currentTimeMillis();
         
         mc.player.sendMessage(Text.literal("§a[SmartPearl] Бросок..."), true);
     }
@@ -97,8 +102,8 @@ public class SmartPearlManager {
             return;
         }
 
-        // Защита от зависания процесса
-        if (System.currentTimeMillis() - lastThrowTime > 3000) {
+        // Защита от зависания процесса (возвращено из твоего кода)
+        if (System.currentTimeMillis() - processStartTime > MAX_PROCESS_TIME_MS) {
             System.out.println("[SmartPearl] Таймаут процесса, принудительный сброс");
             forceReset();
             return;
@@ -107,11 +112,11 @@ public class SmartPearlManager {
         delayTicks--;
 
         if (delayTicks == 0 && !pearlThrown) {
-            // Бросок
+            // ЭТАП БРОСКА
             int currentSlot = mc.player.getInventory().getSelectedSlot();
             ItemStack stack = mc.player.getMainHandStack();
             
-            // Проверка: точно ли у нас перл в руке и нужный слот?
+            // Строгая проверка перед броском
             if (currentSlot == pearlSlot && stack.getItem() instanceof EnderPearlItem) {
                 if (mc.interactionManager != null) {
                     mc.interactionManager.interactItem(mc.player, Hand.MAIN_HAND);
@@ -126,16 +131,26 @@ public class SmartPearlManager {
                 return;
             }
 
-            // РАНДОМИЗИРОВАННАЯ ЗАДЕРЖКА 3-5 ТИКОВ ← ИЗМЕНИЛ с delayTicks = 4
-            delayTicks = 3 + random.nextInt(3);
+            // Увеличил задержку после броска до 4 тиков для надежности
+            delayTicks = 4; 
         } else if (delayTicks <= 0) {
-            // Завершение
+            // ЭТАП ЗАВЕРШЕНИЯ
+            
+            // ВОЗВРАТ СЛОТА (делаем всегда, если он был изменен)
+            if (oldSlot != -1) {
+                mc.player.getInventory().setSelectedSlot(oldSlot);
+                if (mc.getNetworkHandler() != null) {
+                    mc.getNetworkHandler().sendPacket(new UpdateSelectedSlotC2SPacket(oldSlot));
+                }
+            }
+            
+            // Завершаем процесс
             forceReset();
         }
     }
 
     /**
-     * Полный сброс всех переменных. ← ДОБАВИЛ ЭТОТ МЕТОД
+     * Полный сброс всех переменных.
      */
     private static void resetProcess() {
         isProcessing = false;
@@ -145,13 +160,14 @@ public class SmartPearlManager {
         oldSlot = -1;
         targetYaw = 0f;
         targetPitch = 0f;
+        processStartTime = 0;
     }
 
     /**
-     * Принудительный сброс с очисткой состояния. ← ДОБАВИЛ ЭТОТ МЕТОД
+     * Принудительный сброс с очисткой состояния.
+     * Пытается вернуть слот, если процесс оборвался резко.
      */
     private static void forceReset() {
-        // Пытаемся вернуть слот, если процесс оборвался резко
         MinecraftClient mc = MinecraftClient.getInstance();
         if (mc.player != null && oldSlot != -1 && oldSlot != pearlSlot) {
             mc.player.getInventory().setSelectedSlot(oldSlot);
