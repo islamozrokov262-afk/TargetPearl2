@@ -57,7 +57,8 @@ public class PearlTracker {
     }
 
     private static Vec3d predictPearlLanding(MinecraftClient mc, EnderPearlEntity pearl) {
-        Vec3d pos = pearl.getPos();
+        // ИСПРАВЛЕНО: используем getX(), getY(), getZ() вместо getPos()
+        Vec3d pos = new Vec3d(pearl.getX(), pearl.getY(), pearl.getZ());
         Vec3d vel = pearl.getVelocity();
 
         for (int i = 0; i < 200; i++) {
