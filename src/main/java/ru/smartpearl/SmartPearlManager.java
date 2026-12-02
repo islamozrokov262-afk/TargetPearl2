@@ -120,8 +120,9 @@ public class SmartPearlManager {
             mc.player.setPitch(currentPitch);
             
             if (mc.getNetworkHandler() != null) {
+                // ИСПРАВЛЕНО: добавлен 4-й параметр changePosition = true
                 mc.getNetworkHandler().sendPacket(new PlayerMoveC2SPacket.LookAndOnGround(
-                    currentYaw, currentPitch, mc.player.isOnGround()
+                    currentYaw, currentPitch, mc.player.isOnGround(), true
                 ));
             }
             return; // Ждем следующего тика для продолжения поворота
